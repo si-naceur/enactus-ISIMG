@@ -1,78 +1,107 @@
 /* ═══════════════════════════════════════════════════════════════
-   auth-guard.js  —  Enactus ISIMG
-   Route protection utilities.
-
-   AuthGuard.requireAdmin(cb)    → use in admin.html
-   AuthGuard.requireMember(cb)   → use in member.html
-   AuthGuard.redirectIfLoggedIn()→ use in login.html
-   ═══════════════════════════════════════════════════════════════ */
+   auth-guard.js — Enactus ISIMG (Improved Version)
+═══════════════════════════════════════════════════════════════ */
 
 "use strict";
 
-var AuthGuard = {
+const AuthGuard = (() => {
 
-  /* ── Admin guard: blocks everyone except role==="admin" ── */
-  requireAdmin: function (callback) {
-    auth.onAuthStateChanged(function (user) {
-      if (!user) {
-        window.location.href = "login.html";
-        return;
-      }
-      db.collection("users").doc(user.uid).get().then(function (doc) {
-        if (!doc.exists || doc.data().role !== "admin") {
-          window.location.href = "member.html";
-          return;
-        }
-        callback(user, doc.data());
-      }).catch(function (err) {
-        console.error("[AuthGuard.requireAdmin]", err.message);
-        window.location.href = "login.html";
-      });
-    });
-  },
+  /* =========================
+     Helpers
+  ========================= */
 
-  /* ── Member guard: blocks guests; redirects admins to admin.html ── */
-  requireMember: function (callback) {
-    auth.onAuthStateChanged(function (user) {
-      if (!user) {
-        window.location.href = "login.html";
-        return;
-      }
-      db.collection("users").doc(user.uid).get().then(function (doc) {
-        if (!doc.exists) {
-          auth.signOut().then(function () {
-            window.location.href = "login.html";
-          });
-          return;
+  const getUserData = async (uid) => {
+    const doc = await db.collection("users").doc(uid).get();
+    return doc.exists ? doc.data() : null;
+  };
+
+  const redirect = (url) => {
+    window.location.href = url;
+  };
+
+  /* =========================
+     Admin Guard
+  ========================= */
+  const requireAdmin = (callback) => {
+    auth.onAuthStateChanged(async (user) => {
+      try {
+        if (!user) return redirect("login.html");
+
+        const data = await getUserData(user.uid);
+
+        if (!data || data.role !== "admin") {
+          return redirect("member.html");
         }
-        var data = doc.data();
-        if (data.role === "admin") {
-          window.location.href = "admin.html";
-          return;
-        }
+
         callback(user, data);
-      }).catch(function (err) {
-        console.error("[AuthGuard.requireMember]", err.message);
-        window.location.href = "login.html";
-      });
-    });
-  },
 
-  /* ── Login guard: if already logged in, skip the form ── */
-  redirectIfLoggedIn: function () {
-    auth.onAuthStateChanged(function (user) {
-      if (!user) return;
-      db.collection("users").doc(user.uid).get().then(function (doc) {
-        if (!doc.exists) return;
-        var data = doc.data();
-        if (data.role === "admin") {
-          window.location.href = "admin.html";
-        } else if (data.status === "approved" || data.status === "interview") {
-          window.location.href = "member.html";
-        }
-      }).catch(function (err) {
-        console.warn("[AuthGuard.redirectIfLoggedIn]", err.message);
-      });
+      } catch (err) {
+        console.error("[AuthGuard.requireAdmin]", err.message);
+        redirect("login.html");
+      }
     });
-  },
-};
+  };
+
+  /* =========================
+     Member Guard
+  ========================= */
+  const requireMember = (callback) => {
+    auth.onAuthStateChanged(async (user) => {
+      try {
+        if (!user) return redirect("login.html");
+
+        const data = await getUserData(user.uid);
+
+        if (!data) {
+          await auth.signOut();
+          return redirect("login.html");
+        }
+
+        if (data.role === "admin") {
+          return redirect("admin.html");
+        }
+
+        callback(user, data);
+
+      } catch (err) {
+        console.error("[AuthGuard.requireMember]", err.message);
+        redirect("login.html");
+      }
+    });
+  };
+
+  /* =========================
+     Login Guard
+  ========================= */
+  const redirectIfLoggedIn = () => {
+    auth.onAuthStateChanged(async (user) => {
+      try {
+        if (!user) return;
+
+        const data = await getUserData(user.uid);
+        if (!data) return;
+
+        if (data.role === "admin") {
+          return redirect("admin.html");
+        }
+
+        if (data.status === "approved" || data.status === "interview") {
+          return redirect("member.html");
+        }
+
+      } catch (err) {
+        console.warn("[AuthGuard.redirectIfLoggedIn]", err.message);
+      }
+    });
+  };
+
+  /* =========================
+     Public API
+  ========================= */
+  return {
+    requireAdmin,
+    requireMember,
+    redirectIfLoggedIn
+  };
+
+})();
